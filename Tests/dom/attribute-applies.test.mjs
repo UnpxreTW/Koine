@@ -4,6 +4,8 @@
 // 跑道 A（linkedom）：attributeApplies 對 <input type> 的正規化與缺席預設直接斷言。
 // attribute-collect.test.mjs 走 collectSegments 端到端，餵的 type 一律小寫、一律寫明，
 // 大小寫折疊、前後空白與「缺 type 等同 text」三支因此沒有斷言。
+// 白名單外的屬性名在 <input> 上回 false 的落底，採集端從不拿表外的屬性名來問，
+// 只有直接呼叫才走得到，同樣沒有斷言。
 // 本檔直接餵元素，期望值取自現行實作實跑。
 
 import { test } from "node:test";
@@ -57,4 +59,13 @@ test("對照：非 INPUT 的組合恆成立，type 那一層整個不套", () =>
 	const textarea = document.createElement("textarea");
 	assert.equal(koine.attributeApplies(img, "alt"), true);
 	assert.equal(koine.attributeApplies(textarea, "placeholder"), true);
+});
+
+test("白名單外的屬性名在 <input> 上預設不收", () => {
+	// 採集端只拿 ATTRIBUTE_TARGETS 的 INPUT 三個屬性與全域的 title 來問，這一支只有直接呼叫走得到。
+	// 釘住的是表外屬性預設關閉：日後在 INPUT 那一列加了屬性而沒同步 attributeApplies，該屬性一律不採。
+	for (const type of [null, "text", "image", "button", "submit"]) {
+		assert.equal(koine.attributeApplies(input(type), "aria-label"), false);
+		assert.equal(koine.attributeApplies(input(type), "name"), false);
+	}
 });

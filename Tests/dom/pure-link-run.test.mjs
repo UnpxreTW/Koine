@@ -88,6 +88,7 @@ test("L4 連結之間夾實質文字 ⇒ 不拆（判準是「除連結外只有
 	assert.equal(segs.length, 1, "夾了 and 就不是純連結 run");
 	assert.equal(segs[0].source, "Blog and Archives");
 	assertSame(segs[0].anchor.block, doc.querySelector("p"));
+	assert.equal(segs[0].state, koine.SegmentState.PENDING, "句中夾連結的 prose 照常送翻");
 });
 
 test("L5 單一連結的 block 不拆：段數與 anchor 與改動前同值（≥2 才拆）", () => {

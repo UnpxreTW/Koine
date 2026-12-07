@@ -1189,6 +1189,159 @@ function isInNavigationLandmark(node) {
 }
 
 // ============================================================================
+// 中繼資料行整行不送翻：留言標頭、文章資訊列這類「作者・時間・計數」組成的一行
+// ============================================================================
+
+/** 中繼資料行的連結詞數上限（以空白分詞）。 */
+const METADATA_LINK_MAX_WORDS = 3;
+/** 中繼資料行的連結中，漢字／假名／諺文合計的上限（不以空白分詞的文字改用字數）。 */
+const METADATA_LINK_MAX_CJK_CHARS = 4;
+const RE_CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+/** ISO 8601 日期（時間）形，整段比對：日期，可接時間、秒的小數與時區。 */
+const RE_ISO_DATETIME = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u;
+/**
+ * 數量片語認得的英文計數單位（小寫、單複數各列）。只認這幾個：「數字＋任意詞」會把
+ * `3 people liked` 這類句子當成計數。
+ */
+const METADATA_COUNT_UNITS = Object.freeze([
+	"point", "points", "comment", "comments", "reply", "replies", "vote", "votes", "view", "views",
+]);
+/** 英文數量片語：數字、計數單位，可再接一個 `by`（`123 points by` 後面接作者連結）。 */
+const RE_COUNT_PHRASE_LATIN = new RegExp(
+	`^\\p{N}[\\p{N}.,]*\\s*(?:${METADATA_COUNT_UNITS.join("|")})(?:\\s+by)?$`, "iu");
+/** 中日韓數量片語：數字後只接漢字／假名／諺文（`12 則留言`），字數另以上限擋。 */
+const RE_COUNT_PHRASE_CJK = /^\p{N}[\p{N}.,]*\s*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+$/u;
+/** 中繼資料行的分隔符：`|`、`·`、`•`、`/`、`,`、`;`、`>`、`»`、`›`、破折號、括號、換行、連續空白。 */
+const RE_METADATA_SEPARATOR = /\s*[|·•/,;>»›–—[\]()\n]\s*|\s{2,}/u;
+
+/**
+ * 留言頁每則留言上方那一行（`使用者名 58 days ago | parent | [–]`）、文章列表的資訊列
+ * （`259 points by 使用者名 4 hours ago | 168 comments`）由名字、時間與計數組成，翻了只會在
+ * 每則留言底下多掛一行譯文，使用者名還被當句子送翻。拆成逐連結也沒有用：拆開後過得了
+ * `worthTranslating` 的通常只剩使用者名，正是最不該送的那一段。因此這種行整行不送翻。
+ *
+ * 這條判準排在 §P5 兩條路**之後**：§P5 接手的 buffer（純連結 run、導覽區單一連結）不會走到
+ * 這裡。它與 §P5 的形狀判準不同源——時間連結常包在帶 `title` 的 `<span>` 裡，`linkRunCandidates`
+ * 遇到 `<span>` 就回 null，所以這裡要穿過行內包裝找連結。
+ *
+ * 全部成立才算中繼資料行：
+ * 1. **有結構時間標記**：buffer 內（濾掉的子樹不算）至少一個值整段是 ISO 8601 日期（時間）形的
+ *    `<time>`（值取 `datetime`，沒有就取文字），或 `title` 整段是該形的元素（見 `isTimeMarker`）。
+ *    只靠文字形狀（`58 days ago`）不算——那會撞上數字開頭的導覽連結與帶日期的標題清單。
+ * 2. **項目 ≥ 2**：項目＝有實質文字的連結，加上帶時間標記、本身不是連結的元素（後者整顆算一個
+ *    時間項，裡面的連結不另計）。
+ * 3. **每個連結與時間項都短**：≤ `METADATA_LINK_MAX_WORDS` 個以空白分隔的詞，且漢字／假名／諺文
+ *    合計 ≤ `METADATA_LINK_MAX_CJK_CHARS` 個。後半條補的是不以空白分詞的文字：一個中日文標題整串
+ *    只算一個詞，只看詞數會把「標題連結＋`<time>`」的文章清單整行擋掉。時間項同受此閘：帶時間
+ *    標記的元素可以包住整段文字（例如帶 ISO 形 `title` 的 `<span>`）。
+ * 4. **連結與時間項以外的文字都是分隔或計數**：切開分隔符後，每片都是純標點、純數字，或數量片語
+ *    （見 `isCountPhrase`：`123 points by`、`46 comments`、`12 則留言`）。
+ *
+ * 連結文字的取法與 §P5 同一條路（`extractText` ＋ `normalizeSource`，濾掉的子樹不算）。
+ * @param {Node[]} buf  flush 當下的 buffer（文件序）
+ * @param {((node: Node) => NodeLabel)} labelOf  走訪層算好的 label 查詢函式
+ * @returns {boolean}
+ */
+function isMetadataLine(buf, labelOf) {
+	// 結構時間標記先判、其餘後算：絕大多數 buffer 裡沒有任何時間標記，不必為它們走一趟子樹。
+	if (!buf.some(hasTimeMarkerWithin)) return false;
+	/** @type {string[]} */
+	const links = [];
+	/** @type {string[]} */
+	const timeItems = [];
+	/** @type {string[]} */
+	const residual = [];
+	let marked = false;
+	/**
+	 * @param {Node} n
+	 * @param {boolean} inItem  已在某個連結或時間項裡（文字歸該項、不算殘餘）
+	 */
+	const walk = (n, inItem) => {
+		if (n.nodeType === NODE_TEXT) {
+			if (!inItem) residual.push(n.nodeValue || "");
+			return;
+		}
+		if (n.nodeType !== NODE_ELEMENT) return;
+		if (labelOf(n).disp === "SKIP_SUBTREE") return;
+		const el = /** @type {Element} */ (n);
+		if (el.tagName === "BR") {
+			if (!inItem) residual.push("\n");
+			return;
+		}
+		const isMarker = isTimeMarker(el);
+		if (isMarker) marked = true;
+		if (!inItem && (isMarker || el.tagName === "A")) {
+			const text = normalizeSource(extractText([el], labelOf).text);
+			(el.tagName === "A" ? links : timeItems).push(text);
+			for (const c of el.childNodes) walk(c, true);
+			return;
+		}
+		for (const c of el.childNodes) walk(c, inItem);
+	};
+	for (const n of buf) walk(n, false);
+	if (!marked) return false;
+	const substantive = (/** @type {string} */ t) => t !== "" && !RE_PUNCT_ONLY.test(t);
+	const linkTexts = links.filter(substantive);
+	if (linkTexts.length + timeItems.filter(substantive).length < 2) return false;
+	if (!linkTexts.every(isShortMetadataLink)) return false;
+	if (!timeItems.filter(substantive).every(isShortMetadataLink)) return false;
+	return residual.join("").split(RE_METADATA_SEPARATOR).every((piece) => {
+		const p = piece.trim();
+		return p === "" || RE_PUNCT_ONLY.test(p) || (RE_NUMERIC.test(p) && RE_HAS_NUM.test(p))
+			|| isCountPhrase(p);
+	});
+}
+
+/**
+ * @param {string} text  已 normalize 的連結文字
+ * @returns {boolean}
+ */
+function isShortMetadataLink(text) {
+	if (text.split(/\s+/u).length > METADATA_LINK_MAX_WORDS) return false;
+	return (text.match(RE_CJK_CHAR) || []).length <= METADATA_LINK_MAX_CJK_CHARS;
+}
+
+/**
+ * 數量片語：英文只認計數單位（`METADATA_COUNT_UNITS`），中日韓文字的單位至多
+ * `METADATA_LINK_MAX_CJK_CHARS` 個字。
+ * @param {string} p  已去頭尾空白的殘餘文字片
+ * @returns {boolean}
+ */
+function isCountPhrase(p) {
+	if (RE_COUNT_PHRASE_LATIN.test(p)) return true;
+	return RE_COUNT_PHRASE_CJK.test(p) && (p.match(RE_CJK_CHAR) || []).length <= METADATA_LINK_MAX_CJK_CHARS;
+}
+
+/**
+ * 結構時間標記：值整段是 ISO 8601 日期（時間）形的 `<time>`（值取 `datetime`，沒有就取文字），
+ * 或 `title` 整段是該形的元素。`datetime` 只在 `<time>` 上算：`<ins>`／`<del>` 也帶 `datetime`，
+ * 但它們包的是增刪的內文。
+ * @param {Element} el
+ * @returns {boolean}
+ */
+function isTimeMarker(el) {
+	if (el.tagName === "TIME") {
+		const value = el.getAttribute("datetime") ?? el.textContent ?? "";
+		if (RE_ISO_DATETIME.test(value.trim())) return true;
+	}
+	const title = el.getAttribute("title");
+	return title != null && RE_ISO_DATETIME.test(title.trim());
+}
+
+/**
+ * `isMetadataLine` 的前置篩：節點自身或子孫有沒有可能的時間標記（不看過濾，寬於正式判準）。
+ * @param {Node} n
+ * @returns {boolean}
+ */
+function hasTimeMarkerWithin(n) {
+	if (n.nodeType !== NODE_ELEMENT) return false;
+	const el = /** @type {Element} */ (n);
+	if (isTimeMarker(el)) return true;
+	for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (hasTimeMarkerWithin(c)) return true;
+	return false;
+}
+
+// ============================================================================
 // §6 採集演算法（兩遍 walk + buffer flush）
 // ============================================================================
 
@@ -1560,7 +1713,8 @@ function collectSegments(root, ctx, opts = {}) {
 					if (navLink && isButtonClassCandidate(navLink, navSource, { linkUnit: true })) {
 						makeSegmentFromBuffer([navLink], navLink, { linkUnit: true });
 					} else {
-						makeSegmentFromBuffer(buffer, node);
+						// §P5 兩條路都不接手之後才判：留言標頭這類中繼資料行整行不送翻（見 isMetadataLine）。
+						makeSegmentFromBuffer(buffer, node, { metadataLine: isMetadataLine(buffer, labelOf) });
 					}
 				}
 			}
@@ -1726,8 +1880,9 @@ function collectSegments(root, ctx, opts = {}) {
 	 * 把一段 buffer 結算成 Segment。
 	 * @param {Node[]} buf
 	 * @param {Node} blockNode
-	 * @param {{ linkUnit?: boolean, region?: RegionValue }} [opts]  §P5 拆出的連結單元
-	 *   （`linkUnit` 見 isButtonClassCandidate；`region` 由呼叫端給定，用於沿用所在 block 的值）
+	 * @param {{ linkUnit?: boolean, region?: RegionValue, metadataLine?: boolean }} [opts]  §P5 拆出的連結單元
+	 *   （`linkUnit` 見 isButtonClassCandidate；`region` 由呼叫端給定，用於沿用所在 block 的值）；
+	 *   `metadataLine`＝這段是中繼資料行（見 isMetadataLine），整段 skipped、不送翻
 	 */
 	function makeSegmentFromBuffer(buf, blockNode, opts = {}) {
 		const { text, spans } = extractText(buf, labelOf);
@@ -1742,11 +1897,13 @@ function collectSegments(root, ctx, opts = {}) {
 		const wt = worthTranslating(source);
 		const region = opts.region ?? regionOfBlock(blockNode);
 		const lang = langOfNode(blockNode);
-		if (!wt.worth) {
+		// 文字本身不值得翻的理由優先：中繼資料行的判定只把原本會送翻的段改成不送。
+		const skipReason = !wt.worth ? wt.reason : opts.metadataLine ? "metadata-line" : null;
+		if (skipReason) {
 			segments.push({
 				id: makeId(walkId, order), order, region, source, lang,
 				anchor: makeAnchor(buf, blockNode),
-				state: SegmentState.SKIPPED, meta: { skipReason: wt.reason, charCount: source.length },
+				state: SegmentState.SKIPPED, meta: { skipReason, charCount: source.length },
 			});
 			order++;
 			return;
@@ -2961,7 +3118,8 @@ const __koineExports = {
 	GLOBAL_ATTRIBUTE_TARGET,
 	makeContext, classifyNode, isShallowBlock, classifyRegion, heuristicRegion,
 	isContainerNode, resolveInsertRef, resolveObserveTarget, pureLinkRunLinks, soleNavigationLink,
-	isInNavigationLandmark, replaceWriteTarget,
+	isInNavigationLandmark, replaceWriteTarget, isMetadataLine, isTimeMarker, isCountPhrase,
+	METADATA_COUNT_UNITS,
 	walkAndLabel, collectSegments, extractText, normalizeSource, normalizeSourceWithMap, makeId,
 	insertTranslations, observeSegments, translateSegment, buildBridgeMessage,
 };

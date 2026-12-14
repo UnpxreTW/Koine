@@ -9,6 +9,6 @@
 		"typecheck": "tsc --noEmit -p jsconfig.json"
 	},
 	"devDependencies": {
-		"linkedom": "^0.18.12"
+		"linkedom": "^0.18.15"
 	}
 }

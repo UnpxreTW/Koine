@@ -389,7 +389,7 @@ function worthTranslating(raw, opts = {}) {
 	// 一份就是讓它們漂開的路）。
 	if (unit === "segment" && !RE_HAS_HAN.test(t)) {
 		let letters = 0;
-		for (const c of t) if (RE_HAS_LETTER.test(c)) letters++;
+		for (const c of t) if (RE_HAS_LETTER.test(c) && ++letters >= 2) break;
 		if (letters < 2) return { worth: false, reason: "min-length" };
 	}
 
@@ -1273,10 +1273,10 @@ function isMetadataLine(buf, labelOf) {
 		if (!inItem && (isMarker || el.tagName === "A")) {
 			const text = normalizeSource(extractText([el], labelOf).text);
 			(el.tagName === "A" ? links : timeItems).push(text);
-			for (const c of el.childNodes) walk(c, true);
+			for (let c = el.firstChild; c; c = c.nextSibling) walk(c, true);
 			return;
 		}
-		for (const c of el.childNodes) walk(c, inItem);
+		for (let c = el.firstChild; c; c = c.nextSibling) walk(c, inItem);
 	};
 	for (const n of buf) walk(n, false);
 	if (!marked) return false;

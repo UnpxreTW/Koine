@@ -7,6 +7,10 @@
     "scripts": ["background.js"],
     "persistent": false
   },
+  "action": {
+    "default_title": "雅言翻譯開關",
+    "default_icon": "toolbar-on.svg"
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -14,5 +18,5 @@
       "run_at": "document_idle"
     }
   ],
-  "permissions": ["nativeMessaging"]
+  "permissions": ["nativeMessaging", "storage"]
 }

@@ -122,7 +122,7 @@ function attributeApplies(el, attr) {
 	return false;
 }
 
-/** §3.9 屬性軸的原文備份屬性名（每屬性一份，供還原路徑逐字讀回）。 */
+/** §3.9 屬性軸的原文備份屬性名（每屬性一份，供 restoreTranslations 逐字讀回）。 */
 function attributeOriginalMark(attr) {
 	return "data-koine-original-" + attr;
 }
@@ -2398,7 +2398,8 @@ function remapSpansToSource(spans, map) {
  * `translateSegment`），計畫因此掛在採集期建立的 `anchor.fragmentGroup` 上、活過單次呼叫。
  *
  * @param {Segment[]} segments
- * @param {{ tag?: string }} [opts]   tag 預設 `div`（M1 固定 block；tag-mirror 留後續；replace 段不適用）
+ * @param {{ tag?: string, ledger?: RenderLedger }} [opts]   tag 預設 `div`（M1 固定 block；tag-mirror 留後續；
+ *   replace 段不適用）。給了 `ledger` 就把每一筆寫入記進去，供 restoreTranslations 還原。
  * @returns {Element[]} 已插入的 wrapper 或原地換字的元素（依處理序）。碎片軸的 block 只在
  *   「同顆 block 的碎片全數到齊」的那一次呼叫裡套用 ⇒ 一顆 block 至多出現一次、且排在該次
  *   回傳陣列的末端；兄弟尚未到齊的呼叫回傳裡沒有它。
@@ -2426,6 +2427,7 @@ function fragmentWriteStillValid(block, textNode, snapshot) {
 
 function insertTranslations(segments, opts = {}) {
 	const tag = opts.tag || "div";
+	const ledger = opts.ledger;
 	/** @type {Element[]} */
 	const inserted = [];
 	/** 手搭 segment（`anchor.fragmentGroup` 缺席的防禦路徑）的退路：退回「本次呼叫內結算」。
@@ -2500,7 +2502,7 @@ function insertTranslations(segments, opts = {}) {
 		// `block.textContent = text` 寫成 "[object Object]"，同時 `data-koine-translated` 被設上
 		// → 標記值與被寫壞的 textContent 恰好一致，classifyNode [1] 之後每次採集都整棵跳過，
 		// **只要該節點沒被換掉、標記沒被清掉、站台也沒再改字就不會自癒**，而原文只剩在
-		// `data-koine-original`（還原路徑尚未實作）。同一個壞值走 after-segment 只是多一個垃圾
+		// `data-koine-original`（關掉翻譯才換得回來）。同一個壞值走 after-segment 只是多一個垃圾
 		// wrapper、原文完好。`seg.refined` 目前全 repo 無寫入端（§9.1 給 v2／外部的預留欄），
 		// `Segment` typedef 也沒宣告 draft／refined、tsc 抓不到壞的寫入端。
 		// 分工：`text == null` 吃掉 null／undefined（loose `==` 只對這兩者為真、不誤吃 0／false／NaN），
@@ -2547,6 +2549,7 @@ function insertTranslations(segments, opts = {}) {
 			block.setAttribute(attr, text);
 			// 防自吞標記寫在最後，值＝剛寫進去的譯文逐字副本（見 collectAttributes 的比對）。
 			block.setAttribute(attributeTranslatedMark(attr), text);
+			if (ledger) ledger.attributed.add(block);
 			inserted.push(block);
 			continue;
 		}
@@ -2597,10 +2600,14 @@ function insertTranslations(segments, opts = {}) {
 			if (replaceWriteTarget(/** @type {Element} */ (block)) !== target) continue;
 			// KO-7 原文存 data 屬性（純資料、無 AT 影響）。這裡刻意存**未過濾的 snapshot**、不是
 			// seg.source——它是還原用的逐字副本，連原始空白一起留住才還原得回去。
-			// ⚠ 給未來寫還原路徑的人：內文一律讀 `data-koine-original`（逐字），`title` 另有自己的
+			// 還原（restoreTranslations）時內文讀 `data-koine-original`（逐字），`title` 另有自己的
 			// 一份備份（`data-koine-original-title`，見屬性軸）——兩條軸各存各的、不互相代讀。
 			block.setAttribute("data-koine-original", snapshot);
+			const targetOriginal = target.textContent || "";
 			target.textContent = text;                              // 原地換字（包裝元素原樣留著）
+			if (ledger) {
+				ledger.blocks.set(block, [{ textNode: target.firstChild, original: targetOriginal, translated: text }]);
+			}
 			// KO-7 防自吞標記：值＝剛寫進去的譯文逐字副本。classifyNode [1] 拿它跟當下的
 			// textContent 比，仍含它才跳過（站台追加子節點時譯文還在原位、照舊跳過）；標記消失、
 			// 或整段被換掉到不再含這份副本，才視為未譯、下次採集重新產生待譯段。
@@ -2635,6 +2642,7 @@ function insertTranslations(segments, opts = {}) {
 		wrapper.className = "koine-translated";
 		wrapper.textContent = text;
 		ref.after(wrapper);
+		if (ledger) ledger.wrappers.add(wrapper);
 		inserted.push(wrapper);
 	}
 
@@ -2678,6 +2686,17 @@ function insertTranslations(segments, opts = {}) {
 			block.setAttribute("data-koine-original", block.textContent || "");
 		}
 		for (const { textNode, value } of plan.writes) textNode.nodeValue = value;
+		if (ledger) {
+			// plan.writes 是譯文抵達的順序、不是文件序；還原時要依文件序對位，記帳前先排好。沒翻的字
+			// （<code>、本來就是繁體的段）也記一筆：站台重寫內容後，才分得出哪些字從來不是譯文。
+			const writeOf = new Map(plan.writes.map((w) => [/** @type {Node} */ (w.textNode), w]));
+			ledger.blocks.set(block, textNodesOf(block).flatMap((node) => {
+				const w = writeOf.get(node);
+				const value = node.nodeValue || "";
+				if (!w && !value.trim()) return [];
+				return [{ textNode: node, original: w ? w.snapshot : value, translated: w ? w.value : value }];
+			}));
+		}
 		// 防自吞標記：值＝寫入後 block 的整顆 textContent。classifyNode [1] 的「仍含標記值」
 		// 判準因此對碎片段照舊成立。
 		block.setAttribute("data-koine-translated", block.textContent || "");
@@ -2685,6 +2704,204 @@ function insertTranslations(segments, opts = {}) {
 		inserted.push(block);
 	}
 	return inserted;
+}
+
+// ============================================================================
+// 還原：把 insertTranslations 寫進頁面的三種東西（並列 wrapper／就地換字／換屬性）收回來
+// ============================================================================
+
+/**
+ * 一輪翻譯寫進頁面的全部紀錄。還原不能只掃整份文件：`document.querySelectorAll` 進不了 shadow root，
+ * 也看不到暫時被站台拆下（稍後會掛回來）的節點；碎片軸還得知道原文分屬哪幾顆文字節點。
+ * @typedef {object} RenderLedger
+ * @property {Set<Element>} wrappers     並列插回的譯文 wrapper
+ * @property {Map<Element, { textNode: Node|null, original: string, translated: string }[]>} blocks
+ *   就地換字的 block → 這顆 block 上的文字節點（整段換字一筆；碎片軸每顆一筆，沒翻的兩值相同）
+ * @property {Set<Element>} attributed   換過屬性的元素（改了哪幾個屬性由元素上的標記認）
+ */
+
+/** @returns {RenderLedger} */
+function createRenderLedger() {
+	return { wrappers: new Set(), blocks: new Map(), attributed: new Set() };
+}
+
+/** §3.9 會被換字的屬性名全集：各標籤白名單的聯集，加上全域的 `title`。 */
+const TRANSLATED_ATTRIBUTES = Object.freeze(
+	[...new Set([...ATTRIBUTE_TARGETS.values()].flat().concat(GLOBAL_ATTRIBUTE_TARGET))]);
+
+/** 頁面上任何一種自家寫入痕跡（wrapper、就地換字標記、各屬性標記）。 */
+const RENDERED_SELECTOR = ["[data-koine-id]", "[data-koine-translated]"]
+	.concat(TRANSLATED_ATTRIBUTES.map((attr) => `[${attributeTranslatedMark(attr)}]`))
+	.join(",");
+
+/**
+ * 還原一顆元素上被換過的屬性。屬性現值已不是我方譯文＝站台自己改過，保留站台的值、只清標記。
+ * @param {Element} el
+ */
+function restoreAttributes(el) {
+	for (const attr of TRANSLATED_ATTRIBUTES) {
+		const translated = el.getAttribute(attributeTranslatedMark(attr));
+		if (translated === null) continue;
+		const original = el.getAttribute(attributeOriginalMark(attr));
+		if (original !== null && el.getAttribute(attr) === translated) el.setAttribute(attr, original);
+		el.removeAttribute(attributeTranslatedMark(attr));
+		el.removeAttribute(attributeOriginalMark(attr));
+	}
+}
+
+/** 收集 `root` 底下的文字節點（文件序）。 */
+function textNodesOf(root, out = []) {
+	for (const child of root.childNodes) {
+		if (child.nodeType === NODE_TEXT) out.push(child);
+		else if (child.nodeType === NODE_ELEMENT) textNodesOf(child, out);
+	}
+	return out;
+}
+
+/**
+ * 還原一顆就地換過字的 block。
+ *
+ * 記下的文字節點還在，就在它裡面找這一筆落在哪裡。站台若在同一顆元素上重寫過內容
+ * （`el.innerHTML = el.innerHTML`、`normalize()`），畫面上仍是我方譯文、記下的節點卻已離線，
+ * 這時交給 `alignWrites` 在現有的文字節點裡對位。譯文被接上別的字（`譯文 (3)`）時只換回譯文那一段，
+ * 站台加的字留著；找到的已經是原文、或兩者都找不到（站台換成了新內容）就不動。
+ * 每一筆都處理完才清標記：漏一筆，下一輪就會把譯文當原文再翻，原文從此找不回來。
+ * @param {Element} block
+ * @param {{ textNode: Node|null, original: string, translated: string }[]} writes  依文件序
+ */
+function restoreBlock(block, writes) {
+	const spots = [];
+	const detached = [];
+	for (const write of writes) {
+		const { textNode: node, original, translated } = write;
+		if (node) {
+			// 節點還是原來那顆：站台併進來或接上的字多半在後面，取最早出現的；同一處取較長的。
+			const [first] = [translated, original]
+				.map((text) => ({ write, node, start: text ? (node.nodeValue || "").indexOf(text) : -1, text }))
+				.filter(({ start }) => start >= 0)
+				.sort((x, y) => x.start - y.start || y.text.length - x.text.length);
+			if (first) spots.push(first);
+		}
+		if (!node || !block.contains(node)) detached.push(write);
+	}
+	if (detached.length) spots.push(...alignWrites(detached, textNodesOf(block), spots));
+	// 位置全部定好才寫回：邊找邊寫的話，剛寫回的原文若含有另一筆的譯文，會被當成譯文再換一次。
+	// 同一顆節點由後往前換，前面的位置才不會因為字數改變而跑掉。
+	spots.sort((x, y) => y.start - x.start);
+	for (const { write, node, start, text } of spots) {
+		if (text === write.original) continue;
+		const value = node.nodeValue || "";
+		node.nodeValue = value.slice(0, start) + write.original + value.slice(start + text.length);
+	}
+	block.removeAttribute("data-koine-translated");
+	block.removeAttribute("data-koine-original");
+}
+
+/**
+ * 替每一筆紀錄在 `nodes` 裡找出它現在落在哪裡：順序與紀錄一致、位置不重疊，對上的總字數最多。
+ *
+ * 一筆紀錄在頁面上可能仍是譯文，也可能已被站台寫回原文，兩種都要對：只找譯文的話，一段的譯文
+ * 恰是另一段的原文（或其中的詞）時，會把站台寫好的原文再換一次。逐筆找第一個符合的也不夠：同一段落
+ * 常有重複的詞，前一筆配錯位置，後面的就會漏掉。字數相同時譯文優先於原文、佔滿整顆文字節點的優先於
+ * 夾在別的字中間的。找不到位置的（站台已刪掉或換成新內容）不在結果裡。
+ * @template {{ original: string, translated: string }} W
+ * @param {W[]} writes  依文件序
+ * @param {Node[]} nodes  依文件序
+ * @param {{ node: Node, start: number, text: string }[]} taken  已經有主的位置，不再分給別筆
+ * @returns {{ write: W, node: Node, start: number, text: string }[]} `text` 是在該處找到的字（譯文或原文）
+ */
+function alignWrites(writes, nodes, taken) {
+	/** @typedef {{ end: number, score: number, spot: any, prev: any }} Chain */
+	// 到目前為止的最佳接法，`end`（佔用到的位置）與 `score` 都嚴格遞增。
+	/** @type {Chain[]} */
+	let chains = [{ end: 0, score: 0, spot: null, prev: null }];
+	const perCharacter = writes.length * 3 + 1; // 同分時的加分（每筆最多 3）加總起來也抵不過一個字
+	for (const write of writes) {
+		/** @type {Chain[]} */
+		const extended = [];
+		for (const text of new Set([write.translated, write.original])) {
+			if (!text) continue;
+			let base = 0; // 這顆節點的第一個字在整段文字裡的位置
+			let k = 0;
+			for (const node of nodes) {
+				const value = node.nodeValue || "";
+				for (let start = value.indexOf(text); start >= 0; start = value.indexOf(text, start + 1)) {
+					if (taken.some((t) => t.node === node && start < t.start + t.text.length && t.start < start + text.length)) continue;
+					while (k + 1 < chains.length && chains[k + 1].end <= base + start) k++;
+					const bonus = (text === write.translated ? 2 : 0) + (text === value ? 1 : 0);
+					const score = chains[k].score + text.length * perCharacter + bonus;
+					extended.push({ end: base + start + text.length, score, spot: { write, node, start, text }, prev: chains[k] });
+				}
+				base += value.length;
+			}
+		}
+		if (!extended.length) continue;
+		const merged = chains.concat(extended).sort((x, y) => x.end - y.end || y.score - x.score);
+		chains = [];
+		for (const chain of merged) {
+			if (!chains.length || chain.score > chains[chains.length - 1].score) chains.push(chain);
+		}
+	}
+	const spots = [];
+	for (let chain = chains[chains.length - 1]; chain.spot; chain = chain.prev) spots.push(chain.spot);
+	return spots;
+}
+
+/**
+ * 還原一顆有標記、但不在紀錄裡的就地換字元素——站台把譯過的節點 `cloneNode` 出去（輪播、
+ * 虛擬列表）就會有這種複本。只認「整段都還是我方譯文、且寫入目標只有純文字」的形狀；碎片軸的複本
+ * 混著未被改寫的元素，光憑整段備份分不回各顆文字節點，留著不動（標記也留著，下次採集照舊跳過）。
+ * @param {Element} block
+ */
+function restoreClonedBlock(block) {
+	const original = block.getAttribute("data-koine-original");
+	const translated = block.getAttribute("data-koine-translated");
+	const target = replaceWriteTarget(block);
+	if (original === null || !target || target.textContent !== translated) return;
+	// 備份存的是整顆 block 的文字，寫入目標可能是內層包裝：扣掉包裝外側的空白才是目標自己的原文。
+	const whole = block.textContent || "";
+	const lead = whole.indexOf(translated);
+	const trail = whole.length - lead - translated.length;
+	target.textContent = original.slice(lead, original.length - trail);
+	block.removeAttribute("data-koine-translated");
+	block.removeAttribute("data-koine-original");
+}
+
+/**
+ * 把一輪翻譯對頁面的改動全部收回：移除譯文 wrapper、就地換字寫回原文、屬性寫回原值，並清掉標記，
+ * 讓下一輪採集看到的頁面與沒翻過一樣。
+ *
+ * 只覆寫「現在仍是我方譯文」的地方：站台在翻譯之後自己改過的內容是較新的，寫回舊原文會蓋掉它。
+ * 就地換字動的是文字節點、不是整顆元素，站台事後在旁邊追加的子節點因此留得住。
+ * 紀錄收完後再掃一次標記，處理站台從譯過的節點複製出去的複本。範圍是整份文件，
+ * 加上紀錄內每個節點此刻所在的樹（shadow root、或被站台拆下來的那一塊）。
+ * @param {RenderLedger} ledger
+ */
+function restoreTranslations(ledger) {
+	/** @type {Set<Node>} */
+	const scopes = new Set();
+	for (const nodes of [ledger.wrappers, ledger.blocks.keys(), ledger.attributed]) {
+		for (const node of nodes) scopes.add(node.ownerDocument).add(node.getRootNode());
+	}
+
+	for (const wrapper of ledger.wrappers) {
+		wrapper.remove();
+		// 站台若正單獨拿著這顆 wrapper（逐一拆下子節點、稍後再掛回），remove 擋不住它回到頁面，
+		// 只能讓它掛回來時沒有內容。
+		wrapper.textContent = "";
+		wrapper.setAttribute("hidden", "");
+	}
+	for (const [block, writes] of ledger.blocks) restoreBlock(block, writes);
+	for (const el of ledger.attributed) restoreAttributes(el);
+
+	for (const scope of scopes) {
+		if (typeof /** @type {any} */ (scope).querySelectorAll !== "function") continue;
+		for (const el of /** @type {ParentNode} */ (/** @type {unknown} */ (scope)).querySelectorAll(RENDERED_SELECTOR)) {
+			if (el.hasAttribute("data-koine-id")) { el.remove(); continue; }
+			if (el.hasAttribute("data-koine-translated")) restoreClonedBlock(el);
+			restoreAttributes(el);
+		}
+	}
 }
 
 // ============================================================================
@@ -3042,13 +3259,18 @@ function sourceLangOf(seg, fallback) {
  * `from` 送的是**這一段**的有效 lang（段上沒有可用標記時才用 `opts.from`，判準見 `sourceLangOf`），
  * 且它只是回退值——來源語以 native 端的內容偵測為準。
  *
+ * `isCancelled` 回真＝這一輪翻譯已被關掉：還沒送的不送；已送出的無法收回，但回來的譯文一律丟棄、
+ * 不寫進頁面，段退回 pending。
+ *
  * @param {Segment} seg
  * @param {(req: { id: string, source: string, from?: string, to?: string }) => Promise<any>} send
- * @param {{ from?: string, to?: string, insertOpts?: object }} [opts]
+ * @param {{ from?: string, to?: string, insertOpts?: object, isCancelled?: () => boolean }} [opts]
  * @returns {Promise<void>}
  */
 async function translateSegment(seg, send, opts = {}) {
+	const isCancelled = opts.isCancelled || (() => false);
 	if (seg.state !== SegmentState.PENDING) return; // 只譯 pending
+	if (isCancelled()) return;
 	seg.state = SegmentState.DRAFTING;
 	let res;
 	try {
@@ -3056,6 +3278,10 @@ async function translateSegment(seg, send, opts = {}) {
 	} catch (e) {
 		seg.state = SegmentState.FAILED;
 		seg.meta = Object.assign({}, seg.meta, { failReason: String(e) });
+		return;
+	}
+	if (isCancelled()) {
+		seg.state = SegmentState.PENDING;
 		return;
 	}
 	if (!res || res.error != null || typeof res.text !== "string") {
@@ -3082,22 +3308,141 @@ function buildBridgeMessage(req) {
 }
 
 // ============================================================================
-// 瀏覽器自動執行：採集 → 進場觀察 → 取譯 → 插回（M1 完整管線）
+// 全域開關：工具列按鈕寫 storage、每個分頁各自跟著翻或還原
+// ============================================================================
+
+/** 開關狀態在 `storage.local` 的鍵。寫入端是 background.js，兩邊各寫一份字面、須一致。 */
+const ENABLED_STORAGE_KEY = "translationEnabled";
+
+/** 只有明確存成 `false` 才算關：沒存過（剛安裝、資料被清）＝預設開。 */
+function isEnabledValue(value) {
+	return value !== false;
+}
+
+/**
+ * 本頁的翻譯開關。開＝整頁重新採集一輪並翻；關＝停止送翻、把頁面還原。
+ *
+ * 每次開都是全新一輪（段、style 快取、寫入紀錄都不沿用）：關著的期間站台可能已經改過頁面。
+ * 前一輪還在路上的譯文由該輪自己的 `cancelled` 擋下，不會混進新的一輪。
+ *
+ * 併發上限（observeSegments 的 `maxInFlight`）是每一輪各自計：已送出的請求收不回，關了馬上再開時，
+ * 新一輪會與前一輪未回的請求並存，譯文因此晚一點到。
+ *
+ * @param {{
+ *   getRoot: () => Element,   // 每次現取：站台換頁時可能整顆換掉 body
+ *   send: (req: { id: string, source: string, from?: string, to?: string }) => Promise<any>,
+ *   getStyle?: (el: Element) => StyleInfo,
+ *   observe?: object,         // 轉交 observeSegments 的排程選項（測試注入 observer／量測）
+ * }} opts
+ * @returns {{ apply: (enabled: boolean) => void }}
+ */
+function createTranslationSwitch(opts) {
+	/** @type {{ cancelled: boolean, ledger: RenderLedger, observation: { disconnect: () => void }|null }|null} */
+	let session = null;
+	let walkId = 0;
+
+	function turnOn() {
+		/** @type {NonNullable<typeof session>} */
+		const current = { cancelled: false, ledger: createRenderLedger(), observation: null };
+		session = current;
+		const ctx = makeContext({ targetLang: DEFAULT_TARGET_LANG, getStyle: opts.getStyle });
+		walkId++;
+		const segments = collectSegments(opts.getRoot(), ctx, { walkId });
+		if (!segments.length) return;
+		// 各段的 `from` 由自己的有效 lang 給（`walkAndLabel` 的下行增量已把 `<html lang>` 含在那條
+		// 祖先鏈裡），頁面語言因此是回退值、不是所有段共用的答案。這裡補的是**段上沒有可用標記**
+		// 的那些——整份文件都沒標，或最近的 `lang` 明講語言未知。
+		const from = fallbackSourceLang(segments, ctx.targetLang);
+		current.observation = observeSegments(segments, Object.assign({}, opts.observe, {
+			onEnter: (seg) => translateSegment(seg, opts.send, {
+				from,
+				to: ctx.targetLang,
+				insertOpts: { ledger: current.ledger },
+				isCancelled: () => current.cancelled,
+			}),
+		}));
+	}
+
+	function turnOff() {
+		if (!session) return;
+		const ending = session;
+		session = null;
+		ending.cancelled = true;
+		if (ending.observation) ending.observation.disconnect();
+		restoreTranslations(ending.ledger);
+	}
+
+	return {
+		apply(enabled) {
+			if (enabled === (session !== null)) return;
+			if (enabled) turnOn(); else turnOff();
+		},
+	};
+}
+
+/**
+ * 讓 `apply` 跟著儲存的開關狀態走：先讀一次現值，之後聽變更。
+ *
+ * 讀取是非同步的，等待期間收到的變更一定比讀到的值新，此時丟棄讀取結果。讀取失敗就不翻：
+ * 無從得知使用者是不是已經關掉，不能當成預設開。
+ *
+ * 看不到的分頁收到「關」照樣立刻還原，收到「開」則等切回來才翻：一次打開開關時所有分頁同時送翻，
+ * 會把裝置端的翻譯佇列塞滿，正在看的這一頁反而等不到譯文。
+ *
+ * 從往返快取回來的頁面（`pageshow` 且 `persisted`）在凍結期間可能漏掉變更，要重讀一次。
+ *
+ * @param {any} storage  `browser.storage`
+ * @param {(enabled: boolean) => void} apply
+ * @param {any} view  頁面的 window（取 `pageshow` 與 `document` 的可見狀態）
+ * @returns {Promise<void>} 首次讀取並套用完成
+ */
+function followEnabledState(storage, apply, view) {
+	let revision = 0;
+	let deferred = false;
+
+	async function refresh() {
+		const asked = revision;
+		let stored;
+		try {
+			stored = await storage.local.get(ENABLED_STORAGE_KEY);
+		} catch (error) {
+			console.warn("[雅言] 讀不到開關狀態、本頁不翻:", error);
+			return;
+		}
+		if (asked === revision) apply(isEnabledValue(stored[ENABLED_STORAGE_KEY]));
+	}
+
+	storage.onChanged.addListener((changes, areaName) => {
+		// 事件沒帶 areaName（undefined）時視同 local：漏掉一次變更，這一頁就會停在舊狀態。
+		if (areaName !== undefined && areaName !== "local") return;
+		if (!Object.hasOwn(changes, ENABLED_STORAGE_KEY)) return;
+		revision++;
+		const enabled = isEnabledValue(changes[ENABLED_STORAGE_KEY].newValue);
+		deferred = enabled && view.document.hidden;
+		if (!deferred) apply(enabled);
+	});
+	view.document.addEventListener("visibilitychange", () => {
+		if (!deferred || view.document.hidden) return;
+		deferred = false;
+		refresh();
+	});
+	view.addEventListener("pageshow", (event) => {
+		if (event.persisted) refresh();
+	});
+	return refresh();
+}
+
+// ============================================================================
+// 瀏覽器自動執行：讀開關 → 採集 → 進場觀察 → 取譯 → 插回（M1 完整管線）
 // ============================================================================
 
 function main() {
 	console.log("[雅言] content script loaded");
-	const ctx = makeContext({ targetLang: DEFAULT_TARGET_LANG });
-	const segments = collectSegments(document.body, ctx, { walkId: 1 });
-	if (!segments.length) return;
-	// 各段的 `from` 由自己的有效 lang 給（`walkAndLabel` 的下行增量已把 `<html lang>` 含在那條
-	// 祖先鏈裡），頁面語言因此是回退值、不是所有段共用的答案。這裡補的是**段上沒有可用標記**
-	// 的那些——整份文件都沒標，或最近的 `lang` 明講語言未知。
-	const from = fallbackSourceLang(segments, ctx.targetLang);
-	const send = (req) => browser.runtime.sendMessage(buildBridgeMessage(req));
-	observeSegments(segments, {
-		onEnter: (seg) => translateSegment(seg, send, { from, to: ctx.targetLang }),
+	const translationSwitch = createTranslationSwitch({
+		getRoot: () => document.body,
+		send: (req) => browser.runtime.sendMessage(buildBridgeMessage(req)),
 	});
+	followEnabledState(browser.storage, translationSwitch.apply, window);
 }
 
 if (typeof document !== "undefined" && typeof browser !== "undefined") {
@@ -3122,6 +3467,7 @@ const __koineExports = {
 	METADATA_COUNT_UNITS,
 	walkAndLabel, collectSegments, extractText, normalizeSource, normalizeSourceWithMap, makeId,
 	insertTranslations, observeSegments, translateSegment, buildBridgeMessage,
+	createRenderLedger, restoreTranslations, createTranslationSwitch, followEnabledState,
 };
 
 if (typeof module !== "undefined" && module.exports) {

@@ -219,7 +219,7 @@ test("非字串譯文不得寫進 DOM：replace 分支寫壞後除非節點被�
 	// 非字串 text 會被 `block.textContent = text` 寫成 "[object Object]"，同時 data-koine-translated
 	// 被設上 → classifyNode [1] 之後每次採集都整棵跳過，除非該節點被換掉或標記被清否則不自癒，
 	// 而原文只剩在
-	// data-koine-original（還原路徑尚未實作）。同一個壞值走 after-segment 只是多一個垃圾
+	// data-koine-original（關掉翻譯才換得回來）。同一個壞值走 after-segment 只是多一個垃圾
 	// wrapper、原文完好——所以守衛對 replace 分支才是要緊的那個。
 	const doc = docFrom(`<button id="b">确认提交</button><p id="q">Plain paragraph here.</p>`);
 	const bad = {

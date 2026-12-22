@@ -12,6 +12,8 @@ path = [
 	"Project.swift",
 	"README.md",
 	"Sources/Extension/Resources/manifest.json",
+	"Sources/Extension/Resources/toolbar-off.svg",
+	"Sources/Extension/Resources/toolbar-on.svg",
 	"docs/CODEOWNERS",
 	"docs/SECURITY.md",
 	"jsconfig.json",

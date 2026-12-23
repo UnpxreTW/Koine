@@ -25,7 +25,7 @@ enum InputResolver {
 	/// 位置參數優先；否則讀 stdin（管線 / 重導向）。空輸入回空字串、由呼叫端報錯。
 	static func resolve(positionalText: String?, environment: Environment) throws -> String {
 		if let positionalText {
-			return positionalText.trimmingCharacters(in: .whitespacesAndNewlines)
+			return trimmed(positionalText)
 		}
 		// 互動 TTY 且無位置參數：不會有管線輸入，直接報錯——
 		// 否則 readStandardInput() 會無提示阻塞到 Ctrl-D、看起來像當機。
@@ -40,6 +40,17 @@ enum InputResolver {
 		guard let input = String(bytes: data, encoding: .utf8) else {
 			throw RuntimeError("輸入不是有效的 UTF-8 文字。")
 		}
-		return input.trimmingCharacters(in: .whitespacesAndNewlines)
+		return trimmed(input)
+	}
+
+	/// 剝掉頭尾空白；首行是圍欄時留住它的縮排，否則原本縮四欄以上的收尾行會超過頂層上限、被當成程式碼內容。
+	private static func trimmed(_ text: String) -> String {
+		let content: String = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard CodeFenceSplitter.split(content).first?.isCode == true else { return content }
+		let indentation: ReversedCollection<Substring>.SubSequence = text
+			.prefix { $0.isWhitespace }
+			.reversed()
+			.prefix { $0 == " " || $0 == "\t" }
+		return String(indentation.reversed()) + content
 	}
 }

@@ -54,7 +54,7 @@ test("繁中頁上的繁中段照樣 pending——已達標與否改由 native �
 	assert.equal(seg.anchor.insertMode, "after-segment", "繁中來源不走就地換字");
 });
 
-test("其餘八條判準不受影響：URL／純數字／email 照樣判掉", () => {
+test("其餘判準不受影響：URL／純數字／email 照樣判掉", () => {
 	// 對照組：拆掉整頁語言那一條之後，worthTranslating 的其他規則必須原封不動。
 	assert.equal(koine.worthTranslating("https://example.com/a").reason, "url");
 	assert.equal(koine.worthTranslating("2026").reason, "numeric");

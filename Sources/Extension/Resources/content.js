@@ -327,6 +327,8 @@ const RE_HAS_ALNUM = /[\p{L}\p{N}]/u;
 // §4.2 numeric-only（補 \p{No}\p{Nl} 進字符類與守門）。
 const RE_NUMERIC = /^[\p{Nd}\p{No}\p{Nl}\p{Sc}.,%+\-–—−:/()\p{White_Space}]+$/u;
 const RE_HAS_NUM = /[\p{Nd}\p{No}\p{Nl}]/u;
+/** ISO 8601 日期（時間）形，整段比對：日期，可接時間、秒的小數與時區。 */
+const RE_ISO_DATETIME = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u;
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 // §4.3 URL（每 branch 各自 \S+；bare-domain branch 末段 TLD 守門＝≥2 ASCII 字母，擋 v1.2.3 / U.S.A / e.g）。
 const RE_URL = /^(?:(?:https?:\/\/|ftp:\/\/|www\.)\S+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/?#]\S*)?)$/iu;
@@ -355,7 +357,7 @@ const KNOWN_EXT = new Set([
 /**
  * @param {string} raw
  * @param {{ unit?: TranslationUnit }} [opts]
- *   `unit` 預設 `"segment"`；只有 R11 極短門檻看它，其餘八條規則對所有單位一律照套。
+ *   `unit` 預設 `"segment"`；只有 R11 極短門檻看它，其餘規則對所有單位一律照套。
  * @returns {WorthResult}
  */
 function worthTranslating(raw, opts = {}) {
@@ -371,6 +373,8 @@ function worthTranslating(raw, opts = {}) {
 	if (RE_NUMERIC.test(t) && RE_HAS_NUM.test(t) && !RE_HAS_LETTER.test(t)) {
 		return { worth: false, reason: "numeric" };
 	}
+	// 時間戳是給程式讀的值（常見於相對時間的 `title`）。不帶 `T` 與時區字母的寫法上一條已收。
+	if (RE_ISO_DATETIME.test(t)) return { worth: false, reason: "datetime" };
 	if (RE_EMAIL.test(t)) return { worth: false, reason: "email" };
 	if (RE_URL.test(t)) return { worth: false, reason: "url" };
 	if (RE_PATH.test(t)) return { worth: false, reason: "path" };
@@ -384,7 +388,7 @@ function worthTranslating(raw, opts = {}) {
 	//
 	// **只對段落單位生效**：這條的前提是「一整段話至少要有兩個字母才值得送翻」，而屬性單位天生
 	// 就是短字串——`alt="OK"`／`value="OK"` 是完整、使用者讀得到、且需要翻譯的文字，套上段落的
-	// 極短門檻會把整批屬性判掉。其餘八條（空白／emoji／純符號／純數字／email／URL／路徑／檔名）
+	// 極短門檻會把整批屬性判掉。其餘各條（空白／emoji／純符號／純數字／時間戳／email／URL／路徑／檔名）
 	// 不分單位照套，故判準仍是這一支函式、沒有第二套（見 hasAttrSkipSignal 的註解：兩處各寫
 	// 一份就是讓它們漂開的路）。
 	if (unit === "segment" && !RE_HAS_HAN.test(t)) {
@@ -1197,8 +1201,6 @@ const METADATA_LINK_MAX_WORDS = 3;
 /** 中繼資料行的連結中，漢字／假名／諺文合計的上限（不以空白分詞的文字改用字數）。 */
 const METADATA_LINK_MAX_CJK_CHARS = 4;
 const RE_CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
-/** ISO 8601 日期（時間）形，整段比對：日期，可接時間、秒的小數與時區。 */
-const RE_ISO_DATETIME = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u;
 /**
  * 數量片語認得的英文計數單位（小寫、單複數各列）。只認這幾個：「數字＋任意詞」會把
  * `3 people liked` 這類句子當成計數。
@@ -1913,7 +1915,7 @@ function collectSegments(root, ctx, opts = {}) {
 		const insertMode = decideInsertMode(blockNode, source, buttonClass);
 		// §9.2 碎片軸：整段成一段的路到此為止，改由 makeFragmentSegments 逐 text node 各產一段。
 		// 整段的 `source`／`spans` 在此之前已算過，但那是**這條分支的前置條件**、不是白算：
-		// `worthTranslating` 的八條判準（URL／email／檔名…）與 `decideInsertMode` 的漢字安全閘
+		// `worthTranslating` 的各條判準（URL／email／檔名…）與 `decideInsertMode` 的漢字安全閘
 		// 都問「這整段值不值得、該不該就地換字」，碎片化只在整段已通過之後才細分粒度。
 		if (insertMode === "replace-text") {
 			makeFragmentSegments(buf, blockNode, region, lang);

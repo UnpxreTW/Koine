@@ -75,7 +75,7 @@ private final class BridgeTranslatorTests {
 	private func `missing source returns ID and error`() async {
 		let translator: BridgeTranslator = .init(engine: MockEngine(shouldFail: false), detector: FixedLanguageDetector())
 		let out = await translator.handle(["id": "k1-0"])
-		#expect(out == .failed(identifier: "k1-0", message: "missing source"))
+		#expect(out == .failed(identifier: "k1-0", kind: .missingSource, message: "missing source"))
 	}
 
 	/// 引擎拋錯：回 `.failed`、帶引擎的錯誤描述。
@@ -83,7 +83,12 @@ private final class BridgeTranslatorTests {
 	private func `engine failure returns ID and error`() async {
 		let translator: BridgeTranslator = .init(engine: MockEngine(shouldFail: true), detector: FixedLanguageDetector())
 		let out = await translator.handle(["id": "k1-0", "source": "Hello"])
-		#expect(out == .failed(identifier: "k1-0", message: MockError.boom.localizedDescription))
+		let bridged: NSError = MockError.boom as NSError
+		#expect(out == .failed(
+			identifier: "k1-0",
+			kind: .other(domain: bridged.domain, code: bridged.code),
+			message: MockError.boom.localizedDescription
+		))
 	}
 
 	/// 預查 supported（語言包未下載）：回 `.failed` 含可行動提示、不進 translate。
@@ -94,7 +99,7 @@ private final class BridgeTranslatorTests {
 			detector: FixedLanguageDetector()
 		)
 		let out = await translator.handle(["id": "k1-0", "source": "Hello"])
-		guard case .failed(let identifier, let message) = out else {
+		guard case .failed(let identifier, _, let message) = out else {
 			Issue.record("預查擋下時應回 .failed，實得 \(out)")
 			return
 		}
@@ -110,7 +115,7 @@ private final class BridgeTranslatorTests {
 			detector: FixedLanguageDetector()
 		)
 		let out = await translator.handle(["id": "k1-0", "source": "Hello"])
-		guard case .failed(let identifier, let message) = out else {
+		guard case .failed(let identifier, _, let message) = out else {
 			Issue.record("預查擋下時應回 .failed，實得 \(out)")
 			return
 		}
@@ -175,7 +180,7 @@ private final class BridgeTranslatorTests {
 			detector: FixedLanguageDetector()
 		)
 		let out = await translator.handle(["id": "k1-0", "source": "Hello", "from": "zh-hant", "to": "iw"])
-		guard case .failed(_, let message) = out else {
+		guard case .failed(_, _, let message) = out else {
 			Issue.record("預查擋下時應回 .failed，實得 \(out)")
 			return
 		}
@@ -197,7 +202,7 @@ private final class BridgeTranslatorTests {
 		let out: BridgeResponse = await translator.handle([
 			"id": "k1-0", "source": "Download", "from": "zh-TW", "to": "zh-Hant",
 		])
-		guard case .failed(_, let message) = out else {
+		guard case .failed(_, _, let message) = out else {
 			Issue.record("預查擋下時應回 .failed，實得 \(out)")
 			return
 		}

@@ -92,7 +92,7 @@ extension BridgeRequest {
 			return .malformed(.unidentified(message: "missing id"))
 		}
 		guard let source = message["source"] as? String else {
-			return .malformed(.failed(identifier: identifier, message: "missing source"))
+			return .malformed(.failed(identifier: identifier, kind: .missingSource, message: "missing source"))
 		}
 		return .request(BridgeRequest(
 			identifier: identifier,

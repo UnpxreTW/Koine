@@ -58,7 +58,7 @@ private final class BridgeTranslatorErrorPassthroughTests {
 		let error: TranslationTimeoutError = .init(limit: .seconds(30))
 		let translator: BridgeTranslator = .init(engine: FailingEngine(error: error), detector: FixedLanguageDetector())
 		let out: BridgeResponse = await translator.handle(["id": "k1-0", "source": "Hello", "from": "en", "to": "zh-Hant"])
-		#expect(out == .failed(identifier: "k1-0", message: error.localizedDescription))
+		#expect(out == .failed(identifier: "k1-0", kind: .timedOut, message: error.localizedDescription))
 		let payload: [String: Any] = out.payload
 		#expect(payload["error"] as? String == error.localizedDescription)
 		#expect(payload["id"] as? String == "k1-0")
@@ -71,7 +71,7 @@ private final class BridgeTranslatorErrorPassthroughTests {
 		let error: TranslationCircuitOpenError = .init(retryAfter: .seconds(60))
 		let translator: BridgeTranslator = .init(engine: FailingEngine(error: error), detector: FixedLanguageDetector())
 		let out: BridgeResponse = await translator.handle(["id": "k1-0", "source": "Hello", "from": "en", "to": "zh-Hant"])
-		#expect(out == .failed(identifier: "k1-0", message: error.localizedDescription))
+		#expect(out == .failed(identifier: "k1-0", kind: .circuitOpen, message: error.localizedDescription))
 		let payload: [String: Any] = out.payload
 		#expect(payload["error"] as? String == error.localizedDescription)
 		#expect(payload["id"] as? String == "k1-0")
@@ -105,6 +105,6 @@ private final class BridgeTranslatorErrorPassthroughTests {
 		let error: TranslationTimeoutError = .init(limit: .milliseconds(500))
 		let translator: BridgeTranslator = .init(engine: FailingEngine(error: error), detector: FixedLanguageDetector())
 		let out: BridgeResponse = await translator.handle(["id": "k7-42", "source": "Hello", "from": "en", "to": "zh-Hant"])
-		#expect(out == .failed(identifier: "k7-42", message: error.localizedDescription))
+		#expect(out == .failed(identifier: "k7-42", kind: .timedOut, message: error.localizedDescription))
 	}
 }

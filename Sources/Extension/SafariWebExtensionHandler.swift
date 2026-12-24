@@ -29,15 +29,12 @@ extension SafariWebExtensionHandler: NSExtensionRequestHandling {
 			// 訊息拆解 + 引擎呼叫委派核心 BridgeTranslator（§9.4：{id,source} → {id,text}）；
 			// handler 只負責 NSExtension I/O 橋接，譯文邏輯與 CLI 共用同一路徑。
 			let translator = BridgeTranslator(engine: AppleTranslationEngine())
+			let clock: ContinuousClock = .init()
+			let start: ContinuousClock.Instant = clock.now
 			let response = await translator.handle(message)
-			// 窮舉 switch 而非回頭翻 payload 的鍵：新增一種回應形狀時這裡會編不過，
-			// 不會靜默地既不記成功也不記失敗。
-			switch response {
-			case .translated(_, let text):
-				logger.log("翻譯完成: \(text, privacy: .public)")
-			case .failed(_, let reason), .unidentified(let reason):
-				logger.error("翻譯失敗: \(reason, privacy: .public)")
-			}
+			// 日誌只寫 BridgeLogRecord：原文、譯文與失敗訊息都可能帶著網頁內容，不直接記。
+			let record: BridgeLogRecord = .init(message: message, response: response, elapsed: start.duration(to: clock.now))
+			logger.log(level: record.isFailure ? .error : .default, "\(record.text, privacy: .public)")
 			respond(context, with: response.payload)
 		}
 	}

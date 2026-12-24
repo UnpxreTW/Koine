@@ -15,6 +15,9 @@ import WebKit
 ///
 /// 跑道 A 以假的 `browser` 驗翻與還原的行為；`setIcon` 收不收 SVG 路徑、manifest 有沒有寫錯、
 /// 儲存變更會不會真的送到每個分頁，假物件驗不出來。Safari 工具列上的實際外觀仍須人眼看。
+///
+/// 重複文字只翻一次也在這裡驗：能不能沿用取決於瀏覽器附在訊息上的來源網址與分頁資訊，
+/// 那兩項要真的擴充執行環境才有。
 @MainActor
 private final class ToolbarToggleWebKitTests {
 
@@ -76,6 +79,37 @@ private final class ToolbarToggleWebKitTests {
 		#expect(await eventually { try Self.toolbarIcon(of: context) == iconOn }, "再點一下＝開")
 		#expect(context.errors.isEmpty, "擴充執行期錯誤：\(context.errors)")
 		withExtendedLifetime(controller) {}
+	}
+
+	/// 同網站的兩個分頁有相同的文字，只送一次翻譯；換一個網站就重新送。
+	@Test
+	private func `repeated text is translated once per site`() async throws {
+		let html: String = "<html><body><main><p>Shared paragraph here.</p><p>Shared paragraph here.</p></main></body></html>"
+		let translator: EchoTranslator = .init()
+		let (controller, context): (WKWebExtensionController, WKWebExtensionContext) = try await loadExtension()
+		controller.delegate = translator
+		let configuration: WKWebViewConfiguration = .init()
+		configuration.webExtensionController = controller
+		var tabs: [PageTab] = []
+		let visits: [(site: String, expectedRequests: Int)] = [
+			("https://example.com/", 1),
+			("https://example.com/", 1),
+			("https://example.org/", 2),
+		]
+		for (site, expectedRequests) in visits {
+			try context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.MatchPattern(string: site + "*"))
+			let page: WKWebView = .init(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: configuration)
+			let tab: PageTab = .init(page: page)
+			tabs.append(tab)
+			context.didOpenTab(tab)
+			page.loadHTMLString(html, baseURL: URL(string: site))
+			let isTranslated: Bool = await eventually {
+				try await Self.body(of: page).components(separatedBy: "譯:Shared paragraph here.").count == 3
+			}
+			#expect(isTranslated, "兩段都要有譯文")
+			#expect(translator.sources.count == expectedRequests, "送翻紀錄：\(translator.sources)")
+		}
+		withExtendedLifetime((controller, translator, tabs)) {}
 	}
 
 	/// 把擴充載進一個不落地儲存的 controller、授予 manifest 要的權限，並等背景頁跑起來。
@@ -144,6 +178,9 @@ private final class ToolbarToggleWebKitTests {
 @MainActor
 private final class EchoTranslator: NSObject, WKWebExtensionControllerDelegate {
 
+	/// 收到的原文，依收到的順序。
+	internal private(set) var sources: [String] = []
+
 	/// 回覆 `sendNativeMessage`。
 	internal func webExtensionController(
 		_: WKWebExtensionController,
@@ -153,6 +190,7 @@ private final class EchoTranslator: NSObject, WKWebExtensionControllerDelegate {
 		replyHandler: @escaping (Any?, (any Error)?) -> Void
 	) {
 		let request: [String: Any] = message as? [String: Any] ?? [:]
+		sources.append(request["source"] as? String ?? "")
 		replyHandler(["id": request["id"] ?? "", "text": "譯:\(request["source"] ?? "")"], nil)
 	}
 }

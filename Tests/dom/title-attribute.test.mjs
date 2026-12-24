@@ -232,3 +232,28 @@ test("attributeApplies：title 不受 <input type> 那層收窄（全域屬性�
 	assert.equal(koine.attributeApplies(el, "title"), true);
 	assert.equal(koine.attributeApplies(el, "value"), false, "對照：value 仍受型別收窄");
 });
+
+// ---------------------------------------------------------------------------
+// 內容過濾：採得到、但不送翻
+// ---------------------------------------------------------------------------
+
+test("整段是 ISO 8601 時間戳的 title：成段但不送翻，屬性維持原值", () => {
+	const doc = docFrom(`<p>Posted <span title="2026-10-04T08:40:25">58 days ago</span> <b title="Pinned post">by Ada</b></p>`);
+	const segs = translateOnce(doc);
+	const titles = segs.filter((s) => s.anchor.attr === "title");
+	assert.deepEqual(titles.map((s) => [s.source, s.meta.skipReason]), [
+		["2026-10-04T08:40:25", "datetime"],
+		["Pinned post", undefined],
+	]);
+	assert.equal(doc.querySelector("span").getAttribute("title"), "2026-10-04T08:40:25");
+	assert.equal(doc.querySelector("b").getAttribute("title"), "譯‹Pinned post›", "對照：一般 title 照翻");
+});
+
+test("留言標頭翻過一輪後再採集，仍認得出是中繼資料行（時間標記沒被譯文蓋掉）", () => {
+	const doc = docFrom(
+		`<div><a href="#">Lin</a> <span title="2026-10-04T08:40:25"><a href="#">58 days ago</a></span> | <a href="#">parent</a></div>`,
+	);
+	const lineReasons = (segs) => segs.filter((s) => !s.anchor.attr).map((s) => s.meta.skipReason);
+	assert.deepEqual(lineReasons(translateOnce(doc)), ["metadata-line"]);
+	assert.deepEqual(lineReasons(collect(doc)), ["metadata-line"]);
+});

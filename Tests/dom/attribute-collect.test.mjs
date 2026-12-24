@@ -111,7 +111,7 @@ test("單字母屬性照譯——段落的極短門檻不套用在屬性上", ()
 	assert.equal(koine.worthTranslating("Q", { unit: "attribute" }).worth, true);
 });
 
-test("URL／純數字類屬性仍被判掉——其餘八條規則不分單位照套", () => {
+test("URL／純數字類屬性仍被判掉——其餘規則不分單位照套", () => {
 	const doc = docFrom(`<img alt="https://example.com/a.png"><input type="submit" value="2026">`);
 	const segs = attrSegs(collect(doc));
 	assert.deepEqual(segs.map((s) => s.state), [koine.SegmentState.SKIPPED, koine.SegmentState.SKIPPED]);

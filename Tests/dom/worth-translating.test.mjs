@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // 跑道 A（純函式、不建 DOM）：§4.8 worthTranslating 的跳過理由表與 isFilenameOnly。
-// 共九種 reason，既有覆蓋只到 numeric（golden 07-worth-numeric-skip），其餘八種與規則先後
-// 順序無人看守——任何一條退化只會讓段落多送或少送翻譯，現有測試照樣全綠。
+// 共十種 reason，golden 只覆蓋到 numeric（07-worth-numeric-skip）。單靠 golden 時，其餘九種與
+// 規則先後順序退化只會讓段落多送或少送翻譯、不會轉紅，由本檔補上。
 // 期望值一律取自現行實作的實測輸出（characterization），含「url 規則遮蔽多數 filename」
 // 這種非直覺的現況；本檔只記錄行為，不主張它應該如此。
 
@@ -29,6 +29,11 @@ const SKIP_CASES = [
 	["1,234.56", "numeric"],
 	["+1-800", "numeric"],
 	["2026/09/08", "numeric"],
+	["2026-10-04T08:40", "datetime"],
+	["2026-10-04T08:40:25", "datetime"],
+	["2026-10-04T08:40:25.123Z", "datetime"],
+	["2026-10-04 08:40:25Z", "datetime"],
+	["2026-10-04T08:40:25+08:00", "datetime"],
 	["user@example.com", "email"],
 	["MAIL@Example.CO.UK", "email"],
 	["https://example.com/a", "url"],
@@ -65,6 +70,8 @@ test("§4.8 worthTranslating：仍要送翻的正向樣本（規則不得誤傷�
 		"OK 🎉", // 有字母就不算純表情
 		"字", // 含漢字就不套 min-length（單字仍要譯）
 		"3 files",
+		"Updated 2026-10-04T08:40:25Z", // 時間戳只認整段，夾在句子裡照送
+		"2026-10-04T08:40:25Z by Ada",
 		"a.b", // 副檔名不在白名單、也不成 URL
 		`He${ZWSP}l${SOFT_HYPHEN}lo`,
 	];
@@ -81,6 +88,9 @@ test("§4.8 規則先後：先命中的那條決定 reason（實測現況、非�
 	assert.equal(koine.worthTranslating("報告.txt").reason, "filename");
 	// punct 要求整串無英數，帶數字的符號串因此落到 numeric。
 	assert.equal(koine.worthTranslating("12%").reason, "numeric");
+	// 不帶字母的日期時間在 datetime 之前就被 numeric 收走。
+	assert.equal(koine.worthTranslating("2026-10-04").reason, "numeric");
+	assert.equal(koine.worthTranslating("2026-10-04 08:40:25").reason, "numeric");
 });
 
 test("§4.8 R0：判斷前先 trim 並去掉零寬空白與 soft-hyphen", () => {

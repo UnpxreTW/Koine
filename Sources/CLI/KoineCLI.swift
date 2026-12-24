@@ -28,6 +28,7 @@ struct KoineCLI: AsyncParsableCommand {
 		discussion: """
 		從位置參數或 stdin 讀取文字，翻譯後將譯文輸出到 stdout；診斷與錯誤走 stderr。
 		互動終端機下未給位置參數會直接報錯，不會靜默等待輸入。
+		以 ``` 或 ~~~ 圍起的程式碼區塊原樣輸出、不送翻。
 
 		範例：
 		  koine "Hello, world"
@@ -89,7 +90,9 @@ struct KoineCLI: AsyncParsableCommand {
 			.actionableMessage(from: fromLanguage, to: toLanguage) {
 			throw RuntimeError(hint)
 		}
-		let translated = try await engine.translate(input, from: source, to: target)
+		let translated: String = try await CodeFenceSplitter.translateProse(in: input) { prose in
+			try await engine.translate(prose, from: source, to: target)
+		}
 		if json {
 			let payload = ["source": fromLanguage, "target": toLanguage, "text": translated]
 			try emitJSON(payload)

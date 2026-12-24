@@ -2,6 +2,7 @@ OVERVIEW: 雅言 — Apple Translation 的命令列前端（on-device、零成�
 
 從位置參數或 stdin 讀取文字，翻譯後將譯文輸出到 stdout；診斷與錯誤走 stderr。
 互動終端機下未給位置參數會直接報錯，不會靜默等待輸入。
+以 ``` 或 ~~~ 圍起的程式碼區塊原樣輸出、不送翻。
 
 範例：
   koine "Hello, world"

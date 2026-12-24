@@ -55,4 +55,16 @@ extension LanguagePairStatus {
 			return nil
 		}
 	}
+
+	/// 已知失敗的種類，供日誌使用；與 `actionableMessage(from:to:)` 同時有值、同時為 `nil`。
+	public var failureKind: BridgeFailureKind? {
+		switch self {
+		case .supported:
+			return .languagePackMissing
+		case .unsupported:
+			return .unsupportedLanguagePair
+		case .installed, .undetermined:
+			return nil
+		}
+	}
 }

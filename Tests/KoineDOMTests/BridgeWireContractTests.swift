@@ -38,7 +38,7 @@ private final class BridgeWireContractTests {
 	/// `.failed` → `{ id, error }`：帶 id，供 JS 端把失敗對回那一段。
 	@Test
 	private func `failed payload carries ID and error`() {
-		let payload: [String: Any] = BridgeResponse.failed(identifier: "k1-0", message: "壞了").payload
+		let payload: [String: Any] = BridgeResponse.failed(identifier: "k1-0", kind: .missingSource, message: "壞了").payload
 		#expect(payload as NSDictionary == ["id": "k1-0", "error": "壞了"] as NSDictionary)
 	}
 
@@ -110,7 +110,7 @@ private final class BridgeWireContractTests {
 	@Test
 	private func `parse without source keeps the ID`() {
 		let parsed: BridgeRequest.Parsed = BridgeRequest.parse(["id": "k1-0"])
-		#expect(parsed == .malformed(.failed(identifier: "k1-0", message: "missing source")))
+		#expect(parsed == .malformed(.failed(identifier: "k1-0", kind: .missingSource, message: "missing source")))
 	}
 
 	/// 鍵在但型別不符（`id` 是數字、`source` 是陣列）視同缺席——邊界收的是任意 property list，
@@ -120,7 +120,7 @@ private final class BridgeWireContractTests {
 		#expect(BridgeRequest.parse(["id": 42, "source": "Hello"])
 			== .malformed(.unidentified(message: "missing id")))
 		#expect(BridgeRequest.parse(["id": "k1-0", "source": ["Hello"]])
-			== .malformed(.failed(identifier: "k1-0", message: "missing source")))
+			== .malformed(.failed(identifier: "k1-0", kind: .missingSource, message: "missing source")))
 	}
 
 	/// 語言標籤型別不符時退回預設值，不讓錯型別的值一路流進 `Locale.Language`。

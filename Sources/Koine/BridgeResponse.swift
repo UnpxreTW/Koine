@@ -22,7 +22,10 @@ public enum BridgeResponse: Equatable, Sendable {
 	case translated(identifier: String, text: String)
 
 	/// 該段失敗：`{ id, error }`。`id` 原樣附回，JS 端據以把失敗對回那一段。
-	case failed(identifier: String, message: String)
+	///
+	/// `message` 給使用者看，可能帶著頁面自己寫的字串（例如 `lang` 屬性值）；`kind` 給日誌用，
+	/// 不送回頁面、也不含那些字串。
+	case failed(identifier: String, kind: BridgeFailureKind, message: String)
 
 	/// 連 `id` 都取不到：`{ error }`。沒有任何段對得回來，屬協定違規。
 	///
@@ -46,7 +49,7 @@ extension BridgeResponse {
 		switch self {
 		case .translated(let identifier, let text):
 			return ["id": identifier, "text": text]
-		case .failed(let identifier, let message):
+		case .failed(let identifier, _, let message):
 			return ["id": identifier, "error": message]
 		case .unidentified(let message):
 			return ["error": message]

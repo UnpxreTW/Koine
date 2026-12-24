@@ -67,15 +67,16 @@ public struct BridgeTranslator {
 		//
 		// 訊息印的是**實際採用的**來源語標籤：不支援的是真正送出去的那個組合，印回原始標記
 		// 會讓使用者照著一個沒被嘗試過的組合去找語言包。
-		if let hint = (await engine.status(from: sourceLanguage, to: targetLanguage))
-			.actionableMessage(from: engineSourceTag, to: request.targetLanguage) {
-			return .failed(identifier: request.identifier, message: hint)
+		let status: LanguagePairStatus = await engine.status(from: sourceLanguage, to: targetLanguage)
+		if let hint: String = status.actionableMessage(from: engineSourceTag, to: request.targetLanguage),
+			let kind: BridgeFailureKind = status.failureKind {
+			return .failed(identifier: request.identifier, kind: kind, message: hint)
 		}
 		do {
 			let text: String = try await engine.translate(request.source, from: sourceLanguage, to: targetLanguage)
 			return .translated(identifier: request.identifier, text: text)
 		} catch {
-			return .failed(identifier: request.identifier, message: error.localizedDescription)
+			return .failed(identifier: request.identifier, kind: .init(error), message: error.localizedDescription)
 		}
 	}
 

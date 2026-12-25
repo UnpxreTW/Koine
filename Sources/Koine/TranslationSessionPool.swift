@@ -307,6 +307,9 @@ public actor TranslationSessionPool {
 	private func translateWithTimeout(using session: TranslationSession, text: String) async throws -> String {
 		let operation: @Sendable (TranslationSession, String) async throws -> String = translateOperation
 		let limit: Duration = timeout
+		// session 不是 Sendable，而下面的 Task 不在本 actor 上執行，由這裡人工保證：同一顆 session
+		// 同時只有一件在用，靠的是門閂與 `translate` catch 區塊「先丟棄、再放行」的順序。
+		nonisolated(unsafe) let session: TranslationSession = session
 		let outcomes: AsyncStream<RaceOutcome>
 		let continuation: AsyncStream<RaceOutcome>.Continuation
 		(outcomes, continuation) = AsyncStream<RaceOutcome>.makeStream()

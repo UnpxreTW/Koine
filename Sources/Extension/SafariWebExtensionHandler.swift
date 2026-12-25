@@ -24,7 +24,9 @@ extension SafariWebExtensionHandler: NSExtensionRequestHandling {
 
 	func beginRequest(with context: NSExtensionContext) {
 		let item = context.inputItems.first as? NSExtensionItem
-		let message = (item?.userInfo?[SFExtensionMessageKey] as? [String: Any]) ?? [:]
+		// 兩者都不是 Sendable，由這裡人工保證：交給 Task 之後本方法就返回，不再碰它們。
+		nonisolated(unsafe) let message: [String: Any] = (item?.userInfo?[SFExtensionMessageKey] as? [String: Any]) ?? [:]
+		nonisolated(unsafe) let context: NSExtensionContext = context
 		Task {
 			// 訊息拆解 + 引擎呼叫委派核心 BridgeTranslator（§9.4：{id,source} → {id,text}）；
 			// handler 只負責 NSExtension I/O 橋接，譯文邏輯與 CLI 共用同一路徑。
@@ -35,11 +37,12 @@ extension SafariWebExtensionHandler: NSExtensionRequestHandling {
 			// 日誌只寫 BridgeLogRecord：原文、譯文與失敗訊息都可能帶著網頁內容，不直接記。
 			let record: BridgeLogRecord = .init(message: message, response: response, elapsed: start.duration(to: clock.now))
 			logger.log(level: record.isFailure ? .error : .default, "\(record.text, privacy: .public)")
-			respond(context, with: response.payload)
+			SafariWebExtensionHandler.respond(context, with: response.payload)
 		}
 	}
 
-	private func respond(_ context: NSExtensionContext, with payload: [String: Any]) {
+	/// 回覆請求；`static` 讓上面的 Task 不必帶著同樣不是 Sendable 的 handler 本身。
+	private static func respond(_ context: NSExtensionContext, with payload: [String: Any]) {
 		let response = NSExtensionItem()
 		response.userInfo = [SFExtensionMessageKey: payload]
 		context.completeRequest(returningItems: [response], completionHandler: nil)

@@ -143,8 +143,8 @@ public struct AppleTranslationEngine: TranslationEngine, Sendable {
 	/// （呼叫端 `status` 一律轉譯為 `.undetermined`，見該處）。
 	///
 	/// !!!: 與 `TranslationSessionPool.translateWithTimeout` 是同一套非結構化 `Task` 賽跑，
-	/// **刻意各留一份而非抽共用工具**：那邊的操作閉包捕捉非 Sendable 的 `TranslationSession`，
-	/// 靠 `Task` 繼承 actor 隔離才合法，抽成收 `@Sendable` 閉包的泛型工具當場編不過。
+	/// **刻意各留一份而非抽共用工具**：那邊要把非 Sendable 的 `TranslationSession` 帶進 `Task`，
+	/// 安全性由那邊的門閂與丟棄 session 的順序人工保證；抽成共用工具，這份保證就得擴及每個呼叫端。
 	/// 兩處同樣不能改用 task group——group 保證 body 返回前子任務全數結束，而本保護要解的正是
 	/// 「查詢卡在不可取消的等待」：那種情況下子任務永不結束、group 跟著永不返回，上限形同不存在。
 	private func queryWithTimeout(

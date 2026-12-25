@@ -307,13 +307,13 @@ public actor TranslationSessionPool {
 	private func translateWithTimeout(using session: TranslationSession, text: String) async throws -> String {
 		let operation: @Sendable (TranslationSession, String) async throws -> String = translateOperation
 		let limit: Duration = timeout
+		// session 不是 Sendable，而 `startWork` 的 Task 不在本 actor 上執行，由這裡人工保證：同一顆 session
+		// 同時只有一件在用，靠的是門閂與 `translate` catch 區塊「先丟棄、再放行」的順序。
+		nonisolated(unsafe) let session: TranslationSession = session
 		let outcomes: AsyncStream<RaceOutcome>
 		let continuation: AsyncStream<RaceOutcome>.Continuation
 		(outcomes, continuation) = AsyncStream<RaceOutcome>.makeStream()
-		let work: Task<String, any Error> = Task {
-			defer { continuation.yield(.settled) }
-			return try await operation(session, text)
-		}
+		let work: Task<String, any Error> = Self.startWork(operation, on: session, text: text, notifying: continuation)
 		let timer: Task<Void, Never> = Task {
 			// 只有真的睡滿才算逾時：`.settled` 路徑會 cancel 本 task，此時不該再 yield
 			// （目前沒人讀、無害，但別讓正確性建立在「剛好沒人讀」上）。
@@ -333,6 +333,28 @@ public actor TranslationSessionPool {
 		case .timedOut:
 			work.cancel()
 			throw TranslationTimeoutError(limit: limit)
+		}
+	}
+
+	/// 起一個非結構化 `Task` 跑單件翻譯，結束時（成功或拋錯皆算）經 `continuation` 通知。
+	///
+	/// 獨立成函式是為了 `sending`：呼叫端在交出 session 的那一點負責保證，之後在本函式內由編譯器檢查。
+	/// 直接在呼叫端開 `Task` 的話，Swift 6.2 不認得經閉包捕捉的 `nonisolated(unsafe)` 變數，仍會報錯。
+	///
+	/// - Parameters:
+	///   - operation: 實際執行翻譯的閉包。
+	///   - session: 這件翻譯用的 session；`Task` 結束前呼叫端不得再用。
+	///   - text: 原文。
+	///   - continuation: 結束通知的出口。
+	private static func startWork(
+		_ operation: @escaping @Sendable (TranslationSession, String) async throws -> String,
+		on session: sending TranslationSession,
+		text: String,
+		notifying continuation: AsyncStream<RaceOutcome>.Continuation
+	) -> Task<String, any Error> {
+		Task {
+			defer { continuation.yield(.settled) }
+			return try await operation(session, text)
 		}
 	}
 

@@ -21,6 +21,8 @@ let project = Project(
 			requirement: .revision("f4adc42bad5e7de9cb129346d1b2d29991ad3af5")
 		),
 	],
+	// 語言模式 6：查得出的資料競爭在編譯期報錯。設在專案層，各 target（含測試）一體適用。
+	settings: .settings(base: ["SWIFT_VERSION": "6.0"]),
 	targets: [
 		// Host App：Safari Web Extension 的容器殼（引導啟用、提示語言包），翻譯本體在 Extension。
 		.target(

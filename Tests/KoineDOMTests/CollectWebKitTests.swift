@@ -402,6 +402,31 @@ private final class CollectWebKitTests {
 		#expect(result.leaked == 0, "二次採集不得撈到任何譯文（自吞防護 §7.1 c）")
 	}
 
+	/// 非中文目標的「已達標」判定靠引擎的 `Intl.Locale` 補齊標籤，node 與 WebKit 的實作不同，故在真 WebKit 再驗。
+	@Test
+	private func `non chinese target language gate`() async throws {
+		let webView: WKWebView = .init(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
+		await load(webView, html: """
+			<p lang="sr-Cyrl">Добар дан свима</p><p lang="sr-Latn">Dobar dan svima</p>
+			<p lang="sr_Latn_RS">Hvala lepo svima</p><p lang="und">Language not declared</p>
+			<p lang="ur-Arab">Urdu paragraph</p>
+			""")
+		_ = try await webView.evaluateJavaScript(Source.contentJS())
+		let collected: Any? = try await webView.evaluateJavaScript("""
+			(() => {
+			  const k = globalThis.__koine__;
+			  return ['sr-Latn', 'en', 'ur'].map((targetLang) => (
+			    k.collectSegments(document.body, k.makeContext({ targetLang }), { walkId: 1 }).map((s) => s.lang).join(' ')
+			  ));
+			})();
+			""")
+		#expect(collected as? [String] == [
+			"sr-cyrl und ur-arab",
+			"sr-cyrl sr-latn sr_latn_rs und ur-arab",
+			"sr-cyrl sr-latn sr_latn_rs und"
+		])
+	}
+
 	/// 進場觀察跑道 B：真 IntersectionObserver 對所有 pending 段觸發 onEnter（§10 lazy 進場）。
 	@Test
 	private func `observe enters pending segments`() async throws {

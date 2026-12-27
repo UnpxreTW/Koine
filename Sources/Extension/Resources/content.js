@@ -759,11 +759,34 @@ function respectsTranslateNo(el) {
 }
 
 /**
+ * 把語言標籤補齊成「語言＋書寫系統」（`uz` → `uz-Latn`、`sr` → `sr-Cyrl`）。
+ *
+ * native 端的 `LanguageTag.satisfies` 同樣先補齊再比語言與書寫系統。
+ * @param {string} tag 容許底線分隔（`pt_BR`）
+ * @returns {string | null} `null`＝標籤不合語法，或沒有指明語言（`und`）
+ */
+function languageAndScript(tag) {
+	try {
+		const locale = new Intl.Locale(tag.replace(/_/g, "-"));
+		// `und` 補齊後會變成 `en-Latn`，等於把「語言未定」當成英文。各引擎對它回 `und` 或 `undefined`。
+		if (!locale.language || locale.language === "und") return null;
+		const { language, script } = locale.maximize();
+		// 烏爾都文等語言 WebKit 補成 `Aran`（阿拉伯字母的 Nastaliq 書體）、V8 補成 `Arab`，當成同一種文字。
+		return `${language}-${script === "Aran" ? "Arab" : script}`;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * §3.6 lang 自身為目標語（只看自身、不繼承祖先）。依傳入 targetLang 判斷，非硬編 zh。
  *
- * zh 目標一律走 classifyZhVariant + zhVariantSatisfies，不逐個目標語碼列舉分支。列舉式寫法會
- * 讓沒被列到的中文目標語（`zh-HK`／`zh-MO`／`zh-SG` 等）掉進底下的 primary subtag 比對，於是
- * 頁面上每一個標了任何 `zh-*` 的段——包含簡中段——都被判成已達標而整棵跳過。
+ * zh 目標一律走 classifyZhVariant + zhVariantSatisfies，不逐個目標語碼列舉分支。列舉式寫法曾
+ * 讓沒被列到的中文目標語（`zh-HK`／`zh-MO`／`zh-SG` 等）落到只比語言的分支，頁面上每一個標了
+ * 任何 `zh-*` 的段——包含簡中段——都被判成已達標而整棵跳過。
+ *
+ * 其他目標語同樣要比書寫系統、忽略地區。只比語言會讓西里爾字母的塞爾維亞文（`sr-Cyrl`）被當成
+ * 已達 `sr-Latn` 目標而整棵跳過，native 端沒有機會補救。標籤認不出來時不算已達標，代價只是多送一次。
  *
  * @param {Element} el
  * @param {string} [targetLang]
@@ -776,8 +799,8 @@ function isAlreadyTargetLang(el, targetLang) {
 	// zh 目標：script 變體需嚴格區分，簡中（zh-CN/zh-Hans）不視為已達繁中目標（待 Apple 支援度實測）。
 	const targetVariant = classifyZhVariant(target);
 	if (targetVariant) return zhVariantSatisfies(targetVariant, classifyZhVariant(lang));
-	// 非 zh 目標：比對 BCP-47 primary language subtag（忽略地區／script 子標籤）。
-	return lang.split("-")[0] === target.split("-")[0];
+	const resolved = languageAndScript(lang);
+	return resolved !== null && resolved === languageAndScript(target);
 }
 
 /**

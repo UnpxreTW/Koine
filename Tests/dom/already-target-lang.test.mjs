@@ -7,7 +7,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { koine } from "./helpers.mjs";
+import { parseHTML } from "linkedom";
+import { koine, stubGetStyle } from "./helpers.mjs";
 
 function el(lang) {
 	return { getAttribute: (name) => (name === "lang" ? lang : null) };
@@ -65,6 +66,38 @@ test("非 zh 目標語（迴歸案例）：ja 目標、el lang=ja → true（修
 test("非 zh 目標語：el lang 與 targetLang 不同 primary subtag → false", () => {
 	assert.equal(koine.isAlreadyTargetLang(el("zh-Hant"), "ja"), false);
 	assert.equal(koine.isAlreadyTargetLang(el("en"), "ja"), false);
+});
+
+test("非 zh 目標語：同語言但書寫系統不同 → false", () => {
+	for (const [lang, target] of [
+		["sr-Cyrl", "sr-Latn"], ["sr-Latn", "sr"], ["uz-Cyrl", "uz"], ["ja-Latn", "ja"],
+	]) {
+		assert.equal(koine.isAlreadyTargetLang(el(lang), target), false, `${lang} 對 ${target}`);
+	}
+});
+
+test("非 zh 目標語：只差地區、大小寫、底線或明寫預設書寫系統 → true", () => {
+	for (const [lang, target] of [
+		["en-GB", "en"], ["pt-BR", "pt-PT"], ["pt_BR", "pt"], ["ja", "ja_JP"],
+		["SR-CYRL", "sr"], ["ko-Kore-KR", "ko"], ["ur-Arab", "ur"], ["ur-Aran", "ur-Arab"],
+	]) {
+		assert.equal(koine.isAlreadyTargetLang(el(lang), target), true, `${lang} 對 ${target}`);
+	}
+});
+
+test("非 zh 目標語：標籤認不出語言 → false，不丟例外", () => {
+	assert.equal(koine.isAlreadyTargetLang(el("und"), "en"), false, "und 補齊後會變成英文");
+	assert.equal(koine.isAlreadyTargetLang(el("en-"), "en"), false);
+	assert.equal(koine.isAlreadyTargetLang(el("!!"), "!!"), false, "兩邊都認不出不算相同");
+});
+
+test("採集：西里爾字母的塞爾維亞文段在 sr-Latn 目標下會成段，拉丁字母的不會", () => {
+	const { document } = parseHTML(
+		`<!doctype html><html><body><p lang="sr-Cyrl">Добар дан свима</p><p lang="sr-Latn">Dobar dan svima</p></body></html>`,
+	);
+	const ctx = koine.makeContext({ targetLang: "sr-Latn", getStyle: stubGetStyle });
+	const segments = koine.collectSegments(document.body, ctx, { walkId: 1 });
+	assert.deepEqual(segments.map((s) => s.source), ["Добар дан свима"]);
 });
 
 test("缺 lang 屬性或缺 targetLang → false", () => {

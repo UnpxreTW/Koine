@@ -25,7 +25,7 @@ PoC 階段，核心翻譯路徑驗證中。
 
 ## 命令列工具 `koine`
 
-擴充之外另有一支 macOS 命令列前端，與擴充共用同一條翻譯引擎路徑：
+擴充之外另有一支 macOS 命令列前端，與擴充共用同一套翻譯引擎 [KoineKit](https://github.com/UnpxreTW/KoineKit)：
 
 ```bash
 koine "Hello, world"              # 譯文走 stdout

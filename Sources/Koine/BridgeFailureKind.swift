@@ -7,6 +7,7 @@
 //  SPDX-License-Identifier: FSL-1.1-ALv2
 
 import Foundation
+import KoineKit
 import Translation
 
 /// 一段翻譯失敗的種類，供日誌分辨原因。

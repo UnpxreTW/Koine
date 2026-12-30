@@ -9,6 +9,10 @@ let project = Project(
 	),
 	packages: [
 		.remote(
+			url: "https://github.com/UnpxreTW/KoineKit",
+			requirement: .revision("56bc4a6e0fc2d3b04058d43a11a4ca7d197b4d7c")
+		),
+		.remote(
 			url: "https://github.com/UnpxreTW/SwiftStyleKit",
 			requirement: .upToNextMajor(from: "2.0.0")
 		),
@@ -43,7 +47,7 @@ let project = Project(
 				.package(product: "SwiftStyleLint", type: .plugin),
 			]
 		),
-		// Safari Web Extension：native handler 委派核心 Koine 翻譯。
+		// Safari Web Extension：native handler 把訊息交給核心 Koine，翻譯走 KoineKit。
 		.target(
 			name: "KoineExtension",
 			destinations: .macOS,
@@ -64,10 +68,11 @@ let project = Project(
 				"com.apple.security.app-sandbox": true,
 			]),
 			dependencies: [
+				.package(product: "KoineKit"),
 				.package(product: "SwiftStyleLint", type: .plugin),
 			]
 		),
-		// 核心庫：翻譯引擎與抽象層，供 CLI 與日後 app / extension 共用。
+		// 核心庫：Safari 擴充的訊息解析、來源語取捨與日誌分類；翻譯引擎在 KoineKit 套件。
 		.target(
 			name: "Koine",
 			destinations: .macOS,
@@ -76,10 +81,11 @@ let project = Project(
 			deploymentTargets: .macOS("26.0"),
 			sources: ["Sources/Koine/**/*.swift"],
 			dependencies: [
+				.package(product: "KoineKit"),
 				.package(product: "SwiftStyleLint", type: .plugin),
 			]
 		),
-		// CLI 包裝：argument-parser 入口，委派核心 Koine。
+		// CLI 包裝：argument-parser 入口，委派 KoineKit。
 		// target 名 KoineCLI——避開與核心庫 Koine 在大小寫不敏感檔案系統的建置目錄 / 模組碰撞；
 		// 執行檔名以 productName 固定為 koine，命令名由 CommandConfiguration 固定為 koine。
 		// PRODUCT_MODULE_NAME 須顯式設回 KoineCLI：否則從 productName 推導出 module 名 koine，
@@ -94,7 +100,7 @@ let project = Project(
 			deploymentTargets: .macOS("26.0"),
 			sources: ["Sources/CLI/**/*.swift"],
 			dependencies: [
-				.target(name: "Koine"),
+				.package(product: "KoineKit"),
 				.package(product: "ArgumentParser"),
 				.package(product: "SwiftStyleLint", type: .plugin),
 			],
@@ -102,7 +108,7 @@ let project = Project(
 		),
 		// 採集層跑道 B：WKWebView（真 WebKit）載 fixture + 注入 content.js + 讀回 Segment JSON 比 golden。
 		// 測 computed-display 依賴規則（linkedom 跑道 A 無法涵蓋）。logic test、走 platform=macOS、不依賴 simulator。
-		// 亦承載核心 bridge 邏輯單測（BridgeTranslator，注入 mock TranslationEngine）→ 依賴核心庫 Koine。
+		// 亦承載核心 bridge 邏輯單測（BridgeTranslator，注入 mock TranslationEngine）→ 依賴核心庫 Koine 與 KoineKit。
 		.target(
 			name: "KoineDOMTests",
 			destinations: .macOS,
@@ -122,6 +128,7 @@ let project = Project(
 			],
 			dependencies: [
 				.target(name: "Koine"),
+				.package(product: "KoineKit"),
 				.package(product: "ArgumentParser"),
 				.package(product: "CharacterizationSupport"),
 				.package(product: "SwiftStyleLint", type: .plugin),

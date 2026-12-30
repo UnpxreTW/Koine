@@ -8,7 +8,7 @@
 
 import ArgumentParser
 import Foundation
-import Koine
+import KoineKit
 
 /// `koine` — 雅言命令列前端。
 ///

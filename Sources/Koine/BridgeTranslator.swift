@@ -7,6 +7,7 @@
 //  SPDX-License-Identifier: FSL-1.1-ALv2
 
 import Foundation
+import KoineKit
 
 /// bridge 譯文核心：把一筆 `BridgeRequest` 委派 `TranslationEngine` 譯成 `BridgeResponse`。
 ///

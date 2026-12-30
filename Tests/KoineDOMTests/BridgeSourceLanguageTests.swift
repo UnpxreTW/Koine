@@ -8,6 +8,7 @@
 
 import Foundation
 import Koine
+import KoineKit
 import Testing
 
 // MARK: - RecordingEngine

@@ -8,6 +8,7 @@
 
 import Foundation
 import Koine
+import KoineKit
 
 /// 固定回答的語言偵測器（bridge 測試共用）。
 ///

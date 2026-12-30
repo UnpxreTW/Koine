@@ -7,6 +7,7 @@
 //  SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import KoineKit
 import SafariServices
 import os.log
 
@@ -16,7 +17,7 @@ private let logger: Logger = .init(subsystem: "me.unpxre.koine.Extension", categ
 
 /// Safari Web Extension 的 native handler。
 ///
-/// 翻譯本體委派核心庫 `AppleTranslationEngine`，與 CLI 共用同一條路徑；
+/// 翻譯本體委派 KoineKit 的 `AppleTranslationEngine`，與 CLI 共用同一條路徑；
 /// 在 NSExtension 子進程（無 SwiftUI scene / lifecycle）內直連 `translationd`。
 class SafariWebExtensionHandler: NSObject {}
 

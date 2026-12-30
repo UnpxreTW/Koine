@@ -8,6 +8,7 @@
 
 import Foundation
 import Koine
+import KoineKit
 import Testing
 
 // MARK: - FailingEngine
@@ -45,7 +46,7 @@ private struct FailingEngine: TranslationEngine {
 /// 泛用文案、或把訊息取值換成型別描述，整套測試照樣全綠，JS 端收到的卻已不是使用者讀得懂
 /// 的那句話。
 ///
-/// 與訊息本身的 golden 分工：那份釘的是「這兩句話長什麼樣」，本檔釘的是「這兩句話有沒有
+/// 與 KoineKit 的訊息 golden 分工：那份釘的是「這兩句話長什麼樣」，本檔釘的是「這兩句話有沒有
 /// 送到」——訊息文案日後改寫時，本檔的斷言取值自同一個錯誤實例、不會跟著紅。
 ///
 /// 斷言一路做到 `payload`：`.failed` 對不對只是型別層的事實，真正跨到 JS 端的是那份

@@ -1,6 +1,14 @@
 {
-  "originHash" : "8b99497bc12627714809ad4a06073f36fc8463ef83f5c906668f7ab148ad6e43",
+  "originHash" : "c8d64b574a4954ad038012c4c92a1acb0eca5286bd2a029516996414d161dde5",
   "pins" : [
+    {
+      "identity" : "koinekit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/UnpxreTW/KoineKit",
+      "state" : {
+        "revision" : "56bc4a6e0fc2d3b04058d43a11a4ca7d197b4d7c"
+      }
+    },
     {
       "identity" : "swift-argument-parser",
       "kind" : "remoteSourceControl",
